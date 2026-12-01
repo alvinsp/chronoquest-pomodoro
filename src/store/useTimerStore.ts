@@ -2,18 +2,18 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { soundFx } from "../audio/synthAudio";
 import type {
-    PomodoroPreset,
-    PresetId,
-    TimerMode,
-    TimerStatus,
+  PomodoroPreset,
+  PresetId,
+  TimerMode,
+  TimerStatus,
 } from "../types/timer";
 import { calculateXpGain } from "../utils/levelCalculator";
 import { DEFAULT_PRESETS } from "../utils/presets";
 import { useAuthStore } from "./useAuthStore";
 import { useGamifyStore } from "./useGamifyStore";
 import { useGoalStore } from "./useGoalStore";
-import { useStatsStore } from "./useStatsStore";
 import { useSettingsStore } from "./useSettingsStore";
+import { useStatsStore } from "./useStatsStore";
 
 export interface CompletedSessionSummary {
   mode: TimerMode;
@@ -205,7 +205,9 @@ export const useTimerStore = create<TimerState>()(
         if (strictPenaltyEnabled && status === "running" && mode === "focus") {
           const elapsed = totalDuration - timeRemaining;
           if (elapsed >= 30) {
-            useGamifyStore.getState().takeDamage(10, "Menyerah di tengah sesi fokus");
+            useGamifyStore
+              .getState()
+              .takeDamage(10, "Menyerah di tengah sesi fokus");
           } else {
             soundFx.playClick();
           }
@@ -366,7 +368,11 @@ export const useTimerStore = create<TimerState>()(
           soundFx.playComplete();
 
           // Mobile device vibration trigger
-          if (vibrationEnabled && typeof navigator !== "undefined" && "vibrate" in navigator) {
+          if (
+            vibrationEnabled &&
+            typeof navigator !== "undefined" &&
+            "vibrate" in navigator
+          ) {
             try {
               navigator.vibrate([250, 100, 250, 100, 500]);
             } catch {}
@@ -385,10 +391,14 @@ export const useTimerStore = create<TimerState>()(
 
           if (equippedPet === "pet-slime") petGoldBonus = 2;
           if (equippedPet === "pet-dragon") petXpBonus = 15;
-          if (equippedPet === "pet-drone") bossDmgBonus = Math.max(1, Math.round(durationMinutes * 0.1));
+          if (equippedPet === "pet-drone")
+            bossDmgBonus = Math.max(1, Math.round(durationMinutes * 0.1));
           if (equippedPet === "pet-cat") {
             useGamifyStore.setState((s) => ({
-              hero: { ...s.hero, mana: Math.min(s.hero.maxMana, s.hero.mana + 10) },
+              hero: {
+                ...s.hero,
+                mana: Math.min(s.hero.maxMana, s.hero.mana + 10),
+              },
             }));
           }
 
@@ -456,8 +466,12 @@ export const useTimerStore = create<TimerState>()(
 
           // 5. Evaluate & unlock all achievement badges
           const statsState = useStatsStore.getState();
-          const focusSessions = statsState.sessions.filter((s) => s.mode === "focus");
-          const deep50Count = focusSessions.filter((s) => s.presetId === "deep50").length;
+          const focusSessions = statsState.sessions.filter(
+            (s) => s.mode === "focus",
+          );
+          const deep50Count = focusSessions.filter(
+            (s) => s.presetId === "deep50",
+          ).length;
 
           useGamifyStore.getState().unlockBadge("badge-first-blood");
           if (deep50Count >= 10) {
@@ -512,7 +526,11 @@ export const useTimerStore = create<TimerState>()(
           // Break finished!
           soundFx.playBreakStart();
 
-          if (vibrationEnabled && typeof navigator !== "undefined" && "vibrate" in navigator) {
+          if (
+            vibrationEnabled &&
+            typeof navigator !== "undefined" &&
+            "vibrate" in navigator
+          ) {
             try {
               navigator.vibrate([200, 100, 300]);
             } catch {}

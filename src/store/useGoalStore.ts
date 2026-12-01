@@ -9,6 +9,12 @@ import type { AchievedGoalRecord, Goal, Identity, SubTask } from "../types/goal"
 import { DEFAULT_GOALS, DEFAULT_IDENTITIES } from "../utils/defaults";
 import { getEffectiveDateString, getTodayDateString } from "../utils/formatters";
 
+export interface GoalOutcomePayload {
+  completed: boolean;
+  achievedValue?: number;
+  achievementNote?: string;
+}
+
 interface GoalState {
   identities: Identity[];
   goals: Goal[];
@@ -33,6 +39,7 @@ interface GoalState {
   updateGoal: (id: string, updates: Partial<Goal>) => void;
   deleteGoal: (id: string) => void;
   toggleGoalComplete: (id: string) => void;
+  completeGoalWithOutcome: (id: string, outcome: GoalOutcomePayload) => void;
   deleteAchievedGoalRecord: (recordId: string) => void;
   clearAchievedGoalsHistory: () => void;
 
@@ -57,6 +64,12 @@ function getGoalCycleDateKey(goal: Goal): string {
   if (goal.period === "daily") {
     return goal.date || getTodayDateString();
   }
+  if (goal.period === "milestone") {
+    if (goal.completedAt) {
+      return getTodayDateString(new Date(goal.completedAt).getTime());
+    }
+    return getTodayDateString();
+  }
   const now = new Date();
   const year = goal.year || now.getFullYear();
   if (goal.period === "monthly") {
@@ -66,10 +79,20 @@ function getGoalCycleDateKey(goal: Goal): string {
   return `${year}`;
 }
 
+function isMatchingArchiveRecord(record: AchievedGoalRecord, goal: Goal, cycleKey: string): boolean {
+  if (record.goalId !== goal.id) return false;
+  if (goal.period === "daily") {
+    return record.dateStr === cycleKey;
+  }
+  return true;
+}
+
 function getGoalCompletionRewards(period: Goal["period"]): { xp: number; gold: number } {
   switch (period) {
     case "annually":
       return { xp: 200, gold: 100 };
+    case "milestone":
+      return { xp: 100, gold: 40 };
     case "monthly":
       return { xp: 75, gold: 30 };
     case "daily":
@@ -92,9 +115,19 @@ function buildAchievedRecord(
     title: goal.title,
     period: goal.period,
     targetMinutes: goal.targetMinutes,
-    achievedMinutes: Math.max(goal.currentMinutes, goal.targetMinutes || 0),
+    achievedMinutes:
+      goal.period === "daily"
+        ? Math.max(goal.currentMinutes, goal.targetMinutes || 0)
+        : goal.currentMinutes,
     targetSessions: goal.targetSessions,
-    achievedSessions: Math.max(goal.currentSessions, goal.targetSessions || 0),
+    achievedSessions:
+      goal.period === "daily"
+        ? Math.max(goal.currentSessions, goal.targetSessions || 0)
+        : goal.currentSessions,
+    targetValue: goal.targetValue,
+    achievedValue: goal.currentValue,
+    valueUnit: goal.valueUnit,
+    achievementNote: goal.achievementNote,
     dateStr,
     completedAt: goal.completedAt || new Date().toISOString(),
     notes: goal.notes,
@@ -216,11 +249,10 @@ export const useGoalStore = create<GoalState>()(
 
       updateGoal: (id, updates) => {
         soundFx.playClick();
-        set((state) => ({
-          goals: state.goals.map((g) => {
+        set((state) => {
+          const nextGoals = state.goals.map((g) => {
             if (g.id !== id) return g;
             const updated = { ...g, ...updates };
-            // If targetMinutes is increased beyond currentMinutes and completed was not explicitly set, un-complete
             if (
               updates.targetMinutes !== undefined &&
               updates.completed === undefined &&
@@ -232,8 +264,33 @@ export const useGoalStore = create<GoalState>()(
               updated.completedAt = undefined;
             }
             return updated;
-          }),
-        }));
+          });
+
+          const editedGoal = nextGoals.find((g) => g.id === id);
+          let nextAchieved = state.achievedGoals;
+          if (editedGoal) {
+            const cycleKey = getGoalCycleDateKey(editedGoal);
+            nextAchieved = state.achievedGoals.map((r) =>
+              isMatchingArchiveRecord(r, editedGoal, cycleKey)
+                ? {
+                    ...r,
+                    title: editedGoal.title,
+                    identityId: editedGoal.identityId,
+                    notes: editedGoal.notes,
+                    targetValue: editedGoal.targetValue,
+                    achievedValue: editedGoal.currentValue,
+                    valueUnit: editedGoal.valueUnit,
+                    achievementNote: editedGoal.achievementNote,
+                  }
+                : r,
+            );
+          }
+
+          return {
+            goals: nextGoals,
+            achievedGoals: nextAchieved,
+          };
+        });
       },
 
       deleteGoal: (id) => {
@@ -256,18 +313,14 @@ export const useGoalStore = create<GoalState>()(
         set({ achievedGoals: [] });
       },
 
-      toggleGoalComplete: (id) => {
+      completeGoalWithOutcome: (id, outcome) => {
         const target = get().goals.find((g) => g.id === id);
         if (!target) return;
 
-        const isCurrentlyCompleted =
-          target.completed ||
-          (target.period === "daily" &&
-            target.targetMinutes > 0 &&
-            target.currentMinutes >= target.targetMinutes);
-        const nextVal = !isCurrentlyCompleted;
+        const nextCompleted = outcome.completed;
         const cycleKey = getGoalCycleDateKey(target);
-        const rewardKey = `${target.id}:${cycleKey}`;
+        const rewardKey =
+          target.period === "daily" ? `${target.id}:${cycleKey}` : target.id;
         const nowIso = new Date().toISOString();
 
         let shouldCelebrate = false;
@@ -276,22 +329,40 @@ export const useGoalStore = create<GoalState>()(
         set((state) => {
           const nextGoals = state.goals.map((g) => {
             if (g.id !== id) return g;
-            if (nextVal) {
+            if (nextCompleted) {
+              const resolvedValue =
+                outcome.achievedValue !== undefined
+                  ? outcome.achievedValue
+                  : g.targetValue !== undefined
+                    ? Math.max(g.currentValue || 0, g.targetValue)
+                    : g.currentValue;
               return {
                 ...g,
                 completed: true,
                 completedAt: g.completedAt || nowIso,
+                currentValue: resolvedValue,
+                achievementNote:
+                  outcome.achievementNote !== undefined
+                    ? outcome.achievementNote.trim() || undefined
+                    : g.achievementNote,
                 currentMinutes:
-                  g.targetMinutes > 0
+                  g.period === "daily" && g.targetMinutes > 0
                     ? Math.max(g.currentMinutes, g.targetMinutes)
                     : g.currentMinutes,
               };
             } else {
-              // Un-completing: if daily goal had reached targetMinutes, revert to 0 or keep below target if manually marked
               return {
                 ...g,
                 completed: false,
                 completedAt: undefined,
+                currentValue:
+                  outcome.achievedValue !== undefined
+                    ? outcome.achievedValue
+                    : g.currentValue,
+                achievementNote:
+                  outcome.achievementNote !== undefined
+                    ? outcome.achievementNote.trim() || undefined
+                    : g.achievementNote,
                 currentMinutes:
                   g.period === "daily" &&
                   g.targetMinutes > 0 &&
@@ -303,12 +374,12 @@ export const useGoalStore = create<GoalState>()(
           });
 
           let nextAchieved = [...state.achievedGoals];
-          let nextRewardKeys = [...state.rewardedGoalKeys];
+          const nextRewardKeys = [...state.rewardedGoalKeys];
 
-          if (nextVal) {
+          if (nextCompleted) {
             const completedGoal = nextGoals.find((g) => g.id === id)!;
-            const alreadyInArchive = nextAchieved.some(
-              (r) => r.goalId === id && r.dateStr === cycleKey,
+            const existingIdx = nextAchieved.findIndex((r) =>
+              isMatchingArchiveRecord(r, completedGoal, cycleKey),
             );
             const alreadyRewarded = nextRewardKeys.includes(rewardKey);
             const rewards = getGoalCompletionRewards(completedGoal.period);
@@ -319,18 +390,29 @@ export const useGoalStore = create<GoalState>()(
               shouldCelebrate = true;
             }
 
-            if (!alreadyInArchive) {
-              const record = buildAchievedRecord(
-                completedGoal,
-                cycleKey,
-                alreadyRewarded ? { xp: 0, gold: 0 } : rewards,
-              );
-              nextAchieved = [record, ...nextAchieved];
+            const newRecord = buildAchievedRecord(
+              completedGoal,
+              cycleKey,
+              alreadyRewarded ? { xp: 0, gold: 0 } : rewards,
+            );
+
+            if (existingIdx >= 0) {
+              nextAchieved[existingIdx] = {
+                ...nextAchieved[existingIdx],
+                title: newRecord.title,
+                achievedMinutes: newRecord.achievedMinutes,
+                achievedSessions: newRecord.achievedSessions,
+                targetValue: newRecord.targetValue,
+                achievedValue: newRecord.achievedValue,
+                valueUnit: newRecord.valueUnit,
+                achievementNote: newRecord.achievementNote,
+              };
+            } else {
+              nextAchieved = [newRecord, ...nextAchieved];
             }
           } else {
-            // Remove current cycle record if un-marked
             nextAchieved = nextAchieved.filter(
-              (r) => !(r.goalId === id && r.dateStr === cycleKey),
+              (r) => !isMatchingArchiveRecord(r, target, cycleKey),
             );
           }
 
@@ -338,6 +420,8 @@ export const useGoalStore = create<GoalState>()(
             goals: nextGoals,
             achievedGoals: nextAchieved,
             rewardedGoalKeys: nextRewardKeys,
+            activeGoalId:
+              nextCompleted && state.activeGoalId === id ? null : state.activeGoalId,
           };
         });
 
@@ -356,9 +440,28 @@ export const useGoalStore = create<GoalState>()(
           soundFx.playClick();
         }
 
-        if (nextVal) {
+        if (nextCompleted) {
           checkAllDailyGoalsCompletedBadge(get().goals);
         }
+      },
+
+      toggleGoalComplete: (id) => {
+        const target = get().goals.find((g) => g.id === id);
+        if (!target) return;
+
+        const isCurrentlyCompleted =
+          target.completed ||
+          (target.period === "daily" &&
+            target.targetMinutes > 0 &&
+            target.currentMinutes >= target.targetMinutes);
+
+        get().completeGoalWithOutcome(id, {
+          completed: !isCurrentlyCompleted,
+          achievedValue:
+            !isCurrentlyCompleted && target.targetValue !== undefined
+              ? Math.max(target.currentValue || 0, target.targetValue)
+              : target.currentValue,
+        });
       },
 
       recordSessionProgress: (_identityId, durationMinutes, specificGoalId) => {
@@ -368,12 +471,21 @@ export const useGoalStore = create<GoalState>()(
 
         set((state) => {
           const nextGoals = state.goals.map((goal) => {
-            if (goal.period !== "daily") return goal;
             if (!specificGoalId || goal.id !== specificGoalId) return goal;
 
-            const wasCompleted = goal.completed;
             const nextMinutes = goal.currentMinutes + durationMinutes;
             const nextSessions = goal.currentSessions + 1;
+
+            // Non-daily goals (milestone/monthly/annually) accumulate prep hours without auto-completing
+            if (goal.period !== "daily") {
+              return {
+                ...goal,
+                currentMinutes: nextMinutes,
+                currentSessions: nextSessions,
+              };
+            }
+
+            const wasCompleted = goal.completed;
             const targetMins = goal.targetMinutes || 60;
 
             const completed =
@@ -425,7 +537,6 @@ export const useGoalStore = create<GoalState>()(
                 ...nextAchieved,
               ];
             } else {
-              // Update recorded minutes/sessions
               nextAchieved = nextAchieved.map((r) =>
                 r.goalId === g.id && r.dateStr === todayStr
                   ? {
@@ -561,7 +672,6 @@ export const useGoalStore = create<GoalState>()(
                 date: todayStr,
               };
             }
-            // If goal date is older than today's working day, archive completed record first, then rollover!
             if (goal.date < todayStr) {
               changed = true;
               const wasAchieved =
@@ -607,7 +717,6 @@ export const useGoalStore = create<GoalState>()(
           }));
         }
 
-        // Synchronize daily goal minutes with today's session records
         get().syncDailyGoalsWithSessions();
       },
 
@@ -643,7 +752,7 @@ export const useGoalStore = create<GoalState>()(
                 currentSessions: 0,
                 completed: false,
                 completedAt: undefined,
-                date: todayStr,
+                date: g.period === "daily" ? todayStr : g.date,
               };
             }
             return g;
@@ -718,11 +827,9 @@ export const useGoalStore = create<GoalState>()(
           state.rewardedGoalKeys = [];
         }
 
-        // Auto-refresh daily goals when day changes and synchronize with today's sessions
         state.checkAndRolloverDailyGoals();
         state.syncDailyGoalsWithSessions();
 
-        // Self-heal & backfill any existing completed goals into achievedGoals archive
         const backfilled: AchievedGoalRecord[] = [];
         state.goals = state.goals.map((g) => {
           if (
@@ -736,8 +843,8 @@ export const useGoalStore = create<GoalState>()(
           if (g.completed) {
             const cycleKey = getGoalCycleDateKey(g);
             const exists =
-              state.achievedGoals.some((r) => r.goalId === g.id && r.dateStr === cycleKey) ||
-              backfilled.some((r) => r.goalId === g.id && r.dateStr === cycleKey);
+              state.achievedGoals.some((r) => isMatchingArchiveRecord(r, g, cycleKey)) ||
+              backfilled.some((r) => isMatchingArchiveRecord(r, g, cycleKey));
             if (!exists) {
               backfilled.push(buildAchievedRecord(g, cycleKey));
             }

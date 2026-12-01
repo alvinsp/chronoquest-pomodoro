@@ -25,6 +25,7 @@ import { useSettingsStore } from '../../store/useSettingsStore';
 import { PixelProgress } from '../ui/PixelProgress';
 import { formatCutoffHour, formatMinutes } from '../../utils/formatters';
 import { AddGoalModal } from '../goals/AddGoalModal';
+import { CompleteGoalModal } from '../goals/CompleteGoalModal';
 import type { Goal } from '../../types/goal';
 
 interface DailyFocusTargetCardProps {
@@ -52,6 +53,7 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
   const [subtaskInputMap, setSubtaskInputMap] = useState<Record<string, string>>({});
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+  const [completingGoal, setCompletingGoal] = useState<Goal | null>(null);
   const [hideCompleted, setHideCompleted] = useState(false);
 
   const handleResetDailyConfirm = () => {
@@ -190,12 +192,22 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span className="text-[10px] font-pixel px-2 py-0.5 bg-[#00f0ff]/20 text-[#00f0ff] border border-[#00f0ff] shrink-0 whitespace-nowrap">
-              {activeGoal.targetMinutes > 0
+              {activeGoal.period === 'daily' && activeGoal.targetMinutes > 0
                 ? `${Math.min(100, Math.round((activeGoal.currentMinutes / activeGoal.targetMinutes) * 100))}% Selesai`
-                : activeGoal.completed ? '100% Selesai' : '0% Selesai'}
+                : `Persiapan: ${formatMinutes(activeGoal.currentMinutes)}`}
             </span>
+            {activeGoal.period !== 'daily' && (
+              <button
+                type="button"
+                onClick={() => setCompletingGoal(activeGoal)}
+                className="text-[10px] font-silkscreen px-2 py-0.5 bg-[#163623] text-[#00ff66] border border-[#00ff66] hover:bg-[#00ff66] hover:text-black cursor-pointer transition-all font-bold"
+                title="Tandai goal / ujian ini sudah selesai & isi hasil"
+              >
+                ✓ Set Selesai
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveGoalId(null)}
@@ -478,6 +490,11 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
         onClose={() => setEditingGoal(null)}
         defaultPeriod="daily"
         goalToEdit={editingGoal}
+      />
+
+      <CompleteGoalModal
+        goal={completingGoal}
+        onClose={() => setCompletingGoal(null)}
       />
     </div>
   );

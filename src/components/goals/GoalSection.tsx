@@ -21,10 +21,12 @@ import {
   formatCutoffHour,
   formatDatePretty,
   formatMinutes,
+  getTodayDateString,
 } from "../../utils/formatters";
 import { PixelButton } from "../ui/PixelButton";
 import { PixelProgress } from "../ui/PixelProgress";
 import { AddGoalModal } from "./AddGoalModal";
+import { CompleteGoalModal } from "./CompleteGoalModal";
 
 type GoalTab = GoalPeriod | "achieved";
 type StatusFilter = "all" | "active" | "completed";
@@ -52,6 +54,7 @@ export const GoalSection: React.FC = () => {
   const [archiveIdentityFilter, setArchiveIdentityFilter] = useState<string>("all");
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+  const [completingGoal, setCompletingGoal] = useState<Goal | null>(null);
 
   useEffect(() => {
     checkAndRolloverDailyGoals();
@@ -99,7 +102,10 @@ export const GoalSection: React.FC = () => {
   );
   const dailyAchievedCount = achievedGoals.filter((r) => r.period === "daily").length;
   const milestoneAchievedCount = achievedGoals.filter(
-    (r) => r.period === "monthly" || r.period === "annually",
+    (r) =>
+      r.period === "milestone" ||
+      r.period === "monthly" ||
+      r.period === "annually",
   ).length;
 
   const handleActivateGoal = (g: Goal) => {
@@ -108,8 +114,46 @@ export const GoalSection: React.FC = () => {
     setTimerIdentityId(g.identityId);
   };
 
+  const getDeadlineBadge = (deadlineDate?: string) => {
+    if (!deadlineDate) return null;
+    const todayStr = getTodayDateString();
+    const tToday = new Date(todayStr + "T00:00:00").getTime();
+    const tDeadline = new Date(deadlineDate + "T00:00:00").getTime();
+    const diffDays = Math.round((tDeadline - tToday) / (1000 * 60 * 60 * 24));
+
+    if (diffDays === 0) {
+      return {
+        label: `🔥 HARI INI (${formatDatePretty(deadlineDate)})`,
+        cls: "bg-[#38141c] text-[#ff4d79] border-[#ff0055]",
+      };
+    }
+    if (diffDays > 0) {
+      return {
+        label: `⏳ H-${diffDays} (${formatDatePretty(deadlineDate)})`,
+        cls: "bg-[#1a162b] text-[#00f0ff] border-[#00f0ff]/50",
+      };
+    }
+    return {
+      label: `📅 Lewat H+${Math.abs(diffDays)} (${formatDatePretty(deadlineDate)})`,
+      cls: "bg-[#261a10] text-[#ffd700] border-[#ffd700]/50",
+    };
+  };
+
+  const getPeriodLabel = (period: GoalPeriod) => {
+    switch (period) {
+      case "daily":
+        return "Harian";
+      case "milestone":
+        return "Ujian / Khusus";
+      case "monthly":
+        return "Bulanan";
+      case "annually":
+        return "Tahunan";
+    }
+  };
+
   const formatArchiveCycleLabel = (period: GoalPeriod, dateStr: string) => {
-    if (period === "daily") {
+    if (period === "daily" || period === "milestone") {
       return formatDatePretty(dateStr);
     }
     if (period === "monthly") {
@@ -139,28 +183,30 @@ export const GoalSection: React.FC = () => {
       {/* Header & Tabs */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-2 border-b-2 border-[#2b2545]">
         <div className="flex flex-wrap items-center gap-2">
-          {(["daily", "monthly", "annually"] as const).map((period) => (
+          {(["daily", "milestone", "monthly", "annually"] as const).map((period) => (
             <button
               key={period}
               onClick={() => setSelectedTab(period)}
-              className={`px-3.5 py-1.5 font-silkscreen text-xs uppercase cursor-pointer border-2 transition-all ${
+              className={`px-3 py-1.5 font-silkscreen text-xs uppercase cursor-pointer border-2 transition-all ${
                 selectedTab === period
-                  ? "bg-[#00f0ff] text-black border-black shadow-[2px_2px_0px_#000]"
+                  ? "bg-[#00f0ff] text-black border-black font-bold shadow-[2px_2px_0px_#000]"
                   : "bg-[#151224] text-[#9f97ba] border-[#2f274a] hover:text-white"
               }`}
             >
               {period === "daily"
                 ? `📅 Harian (Reset ${formatCutoffHour(dailyCutoffHour)})`
-                : period === "monthly"
-                  ? "🌙 Bulanan"
-                  : "🌟 Tahunan"}
+                : period === "milestone"
+                  ? "🎯 Target / Ujian"
+                  : period === "monthly"
+                    ? "🌙 Bulanan"
+                    : "🌟 Tahunan"}
             </button>
           ))}
 
           {/* Achieved Goals Tab */}
           <button
             onClick={() => setSelectedTab("achieved")}
-            className={`px-3.5 py-1.5 font-silkscreen text-xs uppercase cursor-pointer border-2 transition-all flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 font-silkscreen text-xs uppercase cursor-pointer border-2 transition-all flex items-center gap-1.5 ${
               selectedTab === "achieved"
                 ? "bg-[#ffd700] text-black border-black font-bold shadow-[2px_2px_0px_#000]"
                 : "bg-[#1d1810] text-[#ffd700] border-[#594917] hover:border-[#ffd700]"
@@ -184,7 +230,7 @@ export const GoalSection: React.FC = () => {
         </PixelButton>
       </div>
 
-      {/* Status Filter Bar for Daily/Monthly/Annual tabs */}
+      {/* Status Filter Bar for Daily/Milestone/Monthly/Annual tabs */}
       {selectedTab !== "achieved" && periodGoals.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-silkscreen">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -258,13 +304,13 @@ export const GoalSection: React.FC = () => {
 
             <div className="p-3.5 bg-[#171229] border-2 border-[#00f0ff]/70 shadow-[2px_2px_0px_#000]">
               <div className="text-[10px] font-pixel text-[#00f0ff] flex items-center gap-1.5">
-                <Award size={13} /> MILESTONE BESAR
+                <Award size={13} /> UJIAN & MILESTONE
               </div>
               <div className="font-pixel text-xl text-white mt-1.5">
                 {milestoneAchievedCount}
               </div>
               <p className="text-[11px] font-silkscreen text-[#93c9d1] mt-0.5">
-                Target bulanan & tahunan ditaklukkan
+                Target ujian, bulanan & tahunan ditaklukkan
               </p>
             </div>
           </div>
@@ -273,7 +319,7 @@ export const GoalSection: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-[#120f20] border-2 border-[#2b2545]">
             <div className="flex flex-wrap items-center gap-1.5 text-xs font-silkscreen">
               <span className="text-[#8e85aa] mr-1">Periode:</span>
-              {(["all", "daily", "monthly", "annually"] as const).map((p) => (
+              {(["all", "daily", "milestone", "monthly", "annually"] as const).map((p) => (
                 <button
                   key={p}
                   type="button"
@@ -284,13 +330,7 @@ export const GoalSection: React.FC = () => {
                       : "bg-[#181528] text-[#9f97ba] border-[#362f54]"
                   }`}
                 >
-                  {p === "all"
-                    ? "Semua"
-                    : p === "daily"
-                      ? "Harian"
-                      : p === "monthly"
-                        ? "Bulanan"
-                        : "Tahunan"}
+                  {p === "all" ? "Semua" : getPeriodLabel(p)}
                 </button>
               ))}
             </div>
@@ -338,7 +378,7 @@ export const GoalSection: React.FC = () => {
                 Hall of Victories masih kosong.
               </p>
               <p className="text-xs text-[#9f97ba] max-w-md mx-auto">
-                Selesaikan target harian atau centang milestone bulanan/tahunan untuk mengabadikan kemenanganmu di sini beserta bonus XP & Gold!
+                Selesaikan target harian atau tandai goal ujian / milestone sebagai selesai untuk mengabadikan kemenanganmu di sini beserta bonus XP & Gold!
               </p>
             </div>
           ) : (
@@ -358,11 +398,7 @@ export const GoalSection: React.FC = () => {
                           </span>
 
                           <span className="px-2 py-0.5 text-[10px] font-silkscreen bg-[#120f20] text-[#00f0ff] border border-[#00f0ff]/40 uppercase">
-                            {record.period === "daily"
-                              ? "Harian"
-                              : record.period === "monthly"
-                                ? "Bulanan"
-                                : "Tahunan"}
+                            {getPeriodLabel(record.period)}
                           </span>
 
                           {identity && (
@@ -397,9 +433,21 @@ export const GoalSection: React.FC = () => {
                         {record.title}
                       </h4>
 
-                      {record.notes && (
+                      {/* Achieved Score / Metric Outcome */}
+                      {record.achievedValue !== undefined && (
+                        <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#0a291a] border border-[#00ff66] text-xs font-pixel text-[#00ff66]">
+                          <Award size={12} />
+                          <span>
+                            HASIL: {record.achievedValue}
+                            {record.targetValue !== undefined ? ` / ${record.targetValue}` : ""}{" "}
+                            {record.valueUnit || ""}
+                          </span>
+                        </div>
+                      )}
+
+                      {(record.achievementNote || record.notes) && (
                         <p className="text-xs text-[#9ac2ac] mt-2 bg-[#0e1712] p-2 border border-[#233d2e]">
-                          {record.notes}
+                          {record.achievementNote || record.notes}
                         </p>
                       )}
                     </div>
@@ -411,7 +459,7 @@ export const GoalSection: React.FC = () => {
                       </span>
 
                       <div className="flex items-center gap-2">
-                        {record.period === "daily" && record.achievedMinutes > 0 && (
+                        {record.achievedMinutes > 0 && (
                           <span className="text-[#00f0ff]">
                             {formatMinutes(record.achievedMinutes)} ({record.achievedSessions} sesi)
                           </span>
@@ -432,17 +480,19 @@ export const GoalSection: React.FC = () => {
           )}
         </div>
       ) : filteredGoals.length === 0 ? (
-        <div className="p-8 text-center bg-[#151224] border-2 border-dashed border-[#362f54]">
+        <div className="p-8 text-center bg-[#151224] border-2 border-dashed border-[#362f54] space-y-2">
           <p className="text-sm font-silkscreen text-[#9f97ba]">
             {statusFilter === "completed"
-              ? "Belum ada target yang sudah dicapai di periode ini."
+              ? "Belum ada target yang sudah dicapai di kategori ini."
               : statusFilter === "active"
-                ? "Semua target di periode ini sudah tercapai! 🎉"
-                : "Belum ada target untuk periode ini."}
+                ? "Semua target di kategori ini sudah tercapai! 🎉"
+                : selectedTab === "milestone"
+                  ? "Belum ada Target / Ujian khusus (contoh: Dapatkan Skor Ujian 100)."
+                  : "Belum ada target untuk periode ini."}
           </p>
           <p className="text-xs text-[#6e658b] mt-1">
             {statusFilter === "all"
-              ? 'Klik tombol "+ Tambah Target" untuk menentukan komitmen fokusmu!'
+              ? 'Klik tombol "+ Tambah Target" untuk membuat goal barumu!'
               : "Cek tab filter lain atau tab Sudah Dicapai untuk melihat riwayat kemenanganmu."}
           </p>
         </div>
@@ -452,7 +502,7 @@ export const GoalSection: React.FC = () => {
             const identity = getIdentity(goal.identityId);
             const isDaily = goal.period === "daily";
             const isCompleted = isGoalDone(goal);
-            const isActive = isDaily && goal.id === activeGoalId;
+            const isActive = goal.id === activeGoalId;
             const percent =
               isDaily && goal.targetMinutes > 0
                 ? Math.min(
@@ -462,6 +512,16 @@ export const GoalSection: React.FC = () => {
                     ),
                   )
                 : 0;
+            const metricPercent =
+              !isDaily && goal.targetValue && goal.targetValue > 0
+                ? Math.min(
+                    100,
+                    Math.round(((goal.currentValue || 0) / goal.targetValue) * 100),
+                  )
+                : isCompleted
+                  ? 100
+                  : 0;
+            const deadlineBadge = !isDaily && !isCompleted ? getDeadlineBadge(goal.deadlineDate) : null;
 
             return (
               <div
@@ -501,6 +561,14 @@ export const GoalSection: React.FC = () => {
                           </span>
                         )}
 
+                        {deadlineBadge && (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-silkscreen border ${deadlineBadge.cls}`}
+                          >
+                            {deadlineBadge.label}
+                          </span>
+                        )}
+
                         {/* Active Goal Badge */}
                         {isActive && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[9px] font-pixel bg-[#00f0ff] text-black border border-black font-bold">
@@ -510,7 +578,7 @@ export const GoalSection: React.FC = () => {
                       </div>
 
                       <h4
-                        className={`font-silkscreen text-xs font-bold leading-snug ${
+                        className={`font-silkscreen text-xs sm:text-sm font-bold leading-snug ${
                           isCompleted
                             ? "line-through text-[#9f97ba]"
                             : "text-[#f0edf6]"
@@ -525,13 +593,15 @@ export const GoalSection: React.FC = () => {
                         type="button"
                         onClick={() => setEditingGoal(goal)}
                         className="p-1 bg-[#0f0d1a] text-[#71688d] hover:text-[#00f0ff] border border-[#3b335c] hover:border-[#00f0ff] cursor-pointer transition-colors"
-                        title="Edit target ini"
+                        title="Edit & setting goal ini"
                       >
                         <Pencil size={14} />
                       </button>
                       <button
                         type="button"
-                        onClick={() => toggleGoalComplete(goal.id)}
+                        onClick={() =>
+                          isDaily ? toggleGoalComplete(goal.id) : setCompletingGoal(goal)
+                        }
                         className={`p-1 border cursor-pointer transition-all ${
                           isCompleted
                             ? "bg-[#00ff66] text-black border-black"
@@ -539,8 +609,8 @@ export const GoalSection: React.FC = () => {
                         }`}
                         title={
                           isCompleted
-                            ? "Tandai belum selesai"
-                            : "Tandai selesai"
+                            ? "Atur status selesai / hasil"
+                            : "Tandai selesai / atur hasil akhir"
                         }
                       >
                         <CheckCircle size={15} />
@@ -562,7 +632,7 @@ export const GoalSection: React.FC = () => {
                     </p>
                   )}
 
-                  {/* Progress info for Daily goals vs Milestone info for Monthly/Annual */}
+                  {/* Progress info for Daily vs Non-Daily (Exam/Milestone/Monthly/Annual) */}
                   {isDaily ? (
                     <div className="space-y-1.5 mt-3">
                       <div className="flex justify-between items-center text-xs font-silkscreen text-[#b5aecd]">
@@ -598,31 +668,65 @@ export const GoalSection: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-3 p-2.5 bg-[#120f20] border border-[#2b2545] flex items-center justify-between">
-                      <div>
-                        <span className="text-[10px] font-pixel text-[#8d84aa] uppercase block">
-                          STATUS MILESTONE{" "}
-                          {goal.period === "monthly" ? "BULANAN" : "TAHUNAN"}:
-                        </span>
-                        <span
-                          className={`text-xs font-silkscreen font-bold ${
-                            isCompleted ? "text-[#00ff66]" : "text-[#ffd700]"
-                          }`}
-                        >
-                          {isCompleted
-                            ? `✓ TERCAPAI${goal.completedAt ? ` (${formatDatePretty(goal.completedAt.split("T")[0])})` : ""}`
-                            : "DALAM PERJALANAN"}
-                        </span>
+                    <div className="mt-3 space-y-2">
+                      {/* Optional numeric target progress (e.g., Skor Ujian 100) */}
+                      {goal.targetValue !== undefined && goal.targetValue > 0 && (
+                        <div className="p-2.5 bg-[#120f20] border border-[#2b2545] space-y-1.5">
+                          <div className="flex justify-between items-center text-xs font-silkscreen">
+                            <span className="text-[#ffd700] font-bold flex items-center gap-1">
+                              <Target size={12} />
+                              Target: {goal.currentValue ?? 0} / {goal.targetValue} {goal.valueUnit || ""}
+                            </span>
+                            <span className="font-pixel text-[10px] text-[#00f0ff]">
+                              {metricPercent}%
+                            </span>
+                          </div>
+                          <PixelProgress
+                            value={isCompleted ? goal.targetValue : goal.currentValue || 0}
+                            max={goal.targetValue}
+                            size="sm"
+                            variant={isCompleted ? "success" : "xp"}
+                          />
+                        </div>
+                      )}
+
+                      {/* Status & accumulated preparation hours */}
+                      <div className="p-2.5 bg-[#120f20] border border-[#2b2545] flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10px] font-pixel text-[#8d84aa] uppercase block">
+                            STATUS ({getPeriodLabel(goal.period).toUpperCase()}):
+                          </span>
+                          <span
+                            className={`text-xs font-silkscreen font-bold ${
+                              isCompleted ? "text-[#00ff66]" : "text-[#ffd700]"
+                            }`}
+                          >
+                            {isCompleted
+                              ? `✓ SELESAI${goal.completedAt ? ` (${formatDatePretty(goal.completedAt.split("T")[0])})` : ""}`
+                              : "DALAM PERJALANAN"}
+                          </span>
+                        </div>
+                        <div className="text-right">
+                          <span className="text-[10px] font-pixel text-[#8d84aa] block">
+                            FOKUS PERSIAPAN:
+                          </span>
+                          <span className="text-xs font-silkscreen text-[#00f0ff]">
+                            {formatMinutes(goal.currentMinutes)} ({goal.currentSessions} sesi)
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-[11px] font-silkscreen text-[#786e97] italic">
-                        Dipecah di Target Harian
-                      </span>
+
+                      {isCompleted && goal.achievementNote && (
+                        <div className="p-2 bg-[#0d1f16] border border-[#00ff66]/50 text-xs font-silkscreen text-[#b5f2ce]">
+                          🏆 Hasil: {goal.achievementNote}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Card Action */}
-                <div className="pt-2">
+                {/* Card Actions */}
+                <div className="pt-3 space-y-1.5">
                   {isDaily ? (
                     isActive ? (
                       <div className="py-1.5 px-2 bg-[#00f0ff]/10 border border-[#00f0ff] text-[#00f0ff] text-[11px] font-silkscreen flex items-center justify-center gap-1.5">
@@ -640,22 +744,42 @@ export const GoalSection: React.FC = () => {
                       </button>
                     )
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => toggleGoalComplete(goal.id)}
-                      className={`w-full py-1.5 px-2 text-xs font-silkscreen font-bold border cursor-pointer flex items-center justify-center gap-1.5 transition-all ${
-                        isCompleted
-                          ? "bg-[#00ff66] text-black border-black"
-                          : "bg-[#1c1830] hover:bg-[#282245] text-[#ffd700] border-[#3f3562]"
-                      }`}
-                    >
-                      <CheckCircle size={13} />
-                      <span>
-                        {isCompleted
-                          ? "✓ Milestone Tercapai"
-                          : "Tandai Milestone Selesai"}
-                      </span>
-                    </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {!isCompleted &&
+                        (isActive ? (
+                          <div className="py-1.5 px-2 bg-[#00f0ff]/10 border border-[#00f0ff] text-[#00f0ff] text-[11px] font-silkscreen flex items-center justify-center gap-1">
+                            <Zap size={12} />
+                            <span>Aktif di Timer</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleActivateGoal(goal)}
+                            className="py-1.5 px-2 bg-[#1b1730] hover:bg-[#282146] text-[#00f0ff] border border-[#3b335c] hover:border-[#00f0ff] text-[11px] font-silkscreen cursor-pointer flex items-center justify-center gap-1 transition-all"
+                            title="Log jam belajar Pomodoro ke goal ini"
+                          >
+                            <Target size={12} />
+                            <span>Fokus untuk Goal Ini</span>
+                          </button>
+                        ))}
+
+                      <button
+                        type="button"
+                        onClick={() => setCompletingGoal(goal)}
+                        className={`py-1.5 px-2 text-xs font-silkscreen font-bold border cursor-pointer flex items-center justify-center gap-1.5 transition-all ${
+                          isCompleted
+                            ? "sm:col-span-2 bg-[#00ff66] text-black border-black"
+                            : "bg-[#1c1830] hover:bg-[#282245] text-[#ffd700] border-[#3f3562] hover:border-[#ffd700]"
+                        }`}
+                      >
+                        <CheckCircle size={13} />
+                        <span>
+                          {isCompleted
+                            ? "✓ Sudah Selesai (Atur / Edit Hasil)"
+                            : "Set Selesai / Ujian Selesai"}
+                        </span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
@@ -670,8 +794,13 @@ export const GoalSection: React.FC = () => {
           setIsAddOpen(false);
           setEditingGoal(null);
         }}
-        defaultPeriod={selectedTab === "achieved" ? "daily" : selectedTab}
+        defaultPeriod={selectedTab === "achieved" ? "milestone" : selectedTab}
         goalToEdit={editingGoal}
+      />
+
+      <CompleteGoalModal
+        goal={completingGoal}
+        onClose={() => setCompletingGoal(null)}
       />
     </div>
   );

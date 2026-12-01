@@ -1,8 +1,8 @@
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
-import { soundFx } from '../audio/synthAudio';
-import { ambientEngine, type AmbientSoundType } from '../audio/ambientNoise';
-import { DAY_CUTOFF_HOUR, setDayCutoffHour } from '../utils/formatters';
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { ambientEngine, type AmbientSoundType } from "../audio/ambientNoise";
+import { soundFx } from "../audio/synthAudio";
+import { DAY_CUTOFF_HOUR, setDayCutoffHour } from "../utils/formatters";
 
 interface SettingsState {
   theme: string;
@@ -38,11 +38,11 @@ interface SettingsState {
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => ({
-      theme: 'default',
+      theme: "default",
       crtScanlines: true,
       soundVolume: 0.5,
       isMuted: false,
-      ambientType: 'none',
+      ambientType: "none",
       ambientVolume: 0.25,
       autoStartBreaks: false,
       autoStartPomodoros: false,
@@ -53,8 +53,8 @@ export const useSettingsStore = create<SettingsState>()(
       dailyCutoffHour: DAY_CUTOFF_HOUR,
 
       setTheme: (theme) => {
-        if (typeof document !== 'undefined') {
-          document.documentElement.setAttribute('data-theme', theme);
+        if (typeof document !== "undefined") {
+          document.documentElement.setAttribute("data-theme", theme);
         }
         set({ theme });
       },
@@ -105,15 +105,15 @@ export const useSettingsStore = create<SettingsState>()(
           set({ notificationsEnabled: false });
           return false;
         }
-        if (typeof window === 'undefined' || !('Notification' in window)) {
+        if (typeof window === "undefined" || !("Notification" in window)) {
           return false;
         }
-        if (Notification.permission === 'granted') {
+        if (Notification.permission === "granted") {
           set({ notificationsEnabled: true });
           return true;
         }
         const res = await Notification.requestPermission();
-        const granted = res === 'granted';
+        const granted = res === "granted";
         set({ notificationsEnabled: granted });
         return granted;
       },
@@ -145,7 +145,7 @@ export const useSettingsStore = create<SettingsState>()(
       },
     }),
     {
-      name: 'pixel-pomodoro-settings',
+      name: "pixel-pomodoro-settings",
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         soundFx.setVolume(state.soundVolume ?? 0.5);
@@ -153,18 +153,20 @@ export const useSettingsStore = create<SettingsState>()(
         ambientEngine.setVolume(state.ambientVolume ?? 0.25);
 
         const cutoff =
-          typeof state.dailyCutoffHour === 'number'
+          typeof state.dailyCutoffHour === "number"
             ? state.dailyCutoffHour
             : DAY_CUTOFF_HOUR;
         state.dailyCutoffHour = cutoff;
         setDayCutoffHour(cutoff);
 
         if (state.vibrationEnabled === undefined) state.vibrationEnabled = true;
-        if (state.strictPenaltyEnabled === undefined) state.strictPenaltyEnabled = true;
-        if (state.goalCelebrationEnabled === undefined) state.goalCelebrationEnabled = true;
+        if (state.strictPenaltyEnabled === undefined)
+          state.strictPenaltyEnabled = true;
+        if (state.goalCelebrationEnabled === undefined)
+          state.goalCelebrationEnabled = true;
 
-        if (typeof document !== 'undefined' && state.theme) {
-          document.documentElement.setAttribute('data-theme', state.theme);
+        if (typeof document !== "undefined" && state.theme) {
+          document.documentElement.setAttribute("data-theme", state.theme);
         }
       },
     },
