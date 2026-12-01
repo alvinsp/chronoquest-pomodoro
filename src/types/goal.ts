@@ -30,8 +30,25 @@ export interface Goal {
   month?: number;         // For monthly goals, e.g. 11
   date?: string;          // For daily goals, YYYY-MM-DD
   completed: boolean;
+  completedAt?: string;   // ISO timestamp when goal was achieved
   notes?: string;
   subtasks?: SubTask[];
   createdAt: string;
 }
 
+export interface AchievedGoalRecord {
+  id: string;
+  goalId: string;
+  identityId: string;
+  title: string;
+  period: GoalPeriod;
+  targetMinutes: number;
+  achievedMinutes: number;
+  targetSessions: number;
+  achievedSessions: number;
+  dateStr: string;         // Effective YYYY-MM-DD (daily cycle) or YYYY-MM / YYYY
+  completedAt: string;     // ISO timestamp
+  notes?: string;
+  xpBonusAwarded: number;
+  goldBonusAwarded: number;
+}

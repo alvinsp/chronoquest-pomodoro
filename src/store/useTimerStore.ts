@@ -13,6 +13,7 @@ import { useAuthStore } from "./useAuthStore";
 import { useGamifyStore } from "./useGamifyStore";
 import { useGoalStore } from "./useGoalStore";
 import { useStatsStore } from "./useStatsStore";
+import { useSettingsStore } from "./useSettingsStore";
 
 export interface CompletedSessionSummary {
   mode: TimerMode;
@@ -198,9 +199,10 @@ export const useTimerStore = create<TimerState>()(
 
       resetTimer: () => {
         const { status, mode, totalDuration, timeRemaining } = get();
+        const { strictPenaltyEnabled } = useSettingsStore.getState();
 
-        // 2B PENALTY: If user forfeits a focus session that ran for 30s or more, deduct 10 HP!
-        if (status === "running" && mode === "focus") {
+        // 2B PENALTY: If strict mode enabled and user forfeits focus after 30s+, deduct 10 HP!
+        if (strictPenaltyEnabled && status === "running" && mode === "focus") {
           const elapsed = totalDuration - timeRemaining;
           if (elapsed >= 30) {
             useGamifyStore.getState().takeDamage(10, "Menyerah di tengah sesi fokus");
@@ -352,12 +354,19 @@ export const useTimerStore = create<TimerState>()(
           presets.find((p) => p.id === activePresetId) || presets[0];
         const durationMinutes = Math.max(1, Math.round(totalDuration / 60));
 
+        const {
+          autoStartBreaks,
+          autoStartPomodoros,
+          notificationsEnabled,
+          vibrationEnabled,
+        } = useSettingsStore.getState();
+
         if (mode === "focus") {
           // Focus session completed!
           soundFx.playComplete();
 
           // Mobile device vibration trigger
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          if (vibrationEnabled && typeof navigator !== "undefined" && "vibrate" in navigator) {
             try {
               navigator.vibrate([250, 100, 250, 100, 500]);
             } catch {}
@@ -445,18 +454,29 @@ export const useTimerStore = create<TimerState>()(
             .getState()
             .updateQuestsProgress(todaySessions, todayMins, activeIdentityId);
 
-          // 5. Unlock First Blood badge
+          // 5. Evaluate & unlock all achievement badges
+          const statsState = useStatsStore.getState();
+          const focusSessions = statsState.sessions.filter((s) => s.mode === "focus");
+          const deep50Count = focusSessions.filter((s) => s.presetId === "deep50").length;
+
           useGamifyStore.getState().unlockBadge("badge-first-blood");
-          if (activePresetId === "deep50") {
+          if (deep50Count >= 10) {
             useGamifyStore.getState().unlockBadge("badge-deep-diver");
+          }
+          if (focusSessions.length >= 100) {
+            useGamifyStore.getState().unlockBadge("badge-century");
+          }
+          if (statsState.currentStreak >= 7) {
+            useGamifyStore.getState().unlockBadge("badge-iron-will");
           }
 
           // 6. Auto-sync to Google Account if logged in
           useAuthStore.getState().saveAccountData();
 
-          // 6.5 Send system browser notification if enabled
+          // 6.5 Send system browser notification if enabled in settings
           try {
             if (
+              notificationsEnabled &&
               typeof window !== "undefined" &&
               "Notification" in window &&
               Notification.permission === "granted"
@@ -470,25 +490,29 @@ export const useTimerStore = create<TimerState>()(
             // Notification denied or not supported
           }
 
-          // 7. Pop up celebratory summary modal and keep display at 00:00!
-          set({
-            timeRemaining: 0,
-            status: "idle",
-            targetEndTime: null,
-            completedSummary: {
-              mode: "focus",
-              durationMinutes,
-              xp: finalXp,
-              gold: finalGold,
-              taskTitle: resolvedTitle,
-              round: currentRound,
-            },
-          });
+          // 7. Auto-start break if configured, otherwise pop up summary modal
+          if (autoStartBreaks) {
+            get().startBreakFromModal();
+          } else {
+            set({
+              timeRemaining: 0,
+              status: "idle",
+              targetEndTime: null,
+              completedSummary: {
+                mode: "focus",
+                durationMinutes,
+                xp: finalXp,
+                gold: finalGold,
+                taskTitle: resolvedTitle,
+                round: currentRound,
+              },
+            });
+          }
         } else {
           // Break finished!
           soundFx.playBreakStart();
 
-          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          if (vibrationEnabled && typeof navigator !== "undefined" && "vibrate" in navigator) {
             try {
               navigator.vibrate([200, 100, 300]);
             } catch {}
@@ -496,6 +520,7 @@ export const useTimerStore = create<TimerState>()(
 
           try {
             if (
+              notificationsEnabled &&
               typeof window !== "undefined" &&
               "Notification" in window &&
               Notification.permission === "granted"
@@ -509,19 +534,23 @@ export const useTimerStore = create<TimerState>()(
             // Notification denied or not supported
           }
 
-          set({
-            timeRemaining: 0,
-            status: "idle",
-            targetEndTime: null,
-            completedSummary: {
-              mode: mode,
-              durationMinutes,
-              xp: 0,
-              gold: 0,
-              taskTitle: "Istirahat Selesai",
-              round: currentRound,
-            },
-          });
+          if (autoStartPomodoros) {
+            get().startNextFocusFromModal();
+          } else {
+            set({
+              timeRemaining: 0,
+              status: "idle",
+              targetEndTime: null,
+              completedSummary: {
+                mode: mode,
+                durationMinutes,
+                xp: 0,
+                gold: 0,
+                taskTitle: "Istirahat Selesai",
+                round: currentRound,
+              },
+            });
+          }
         }
       },
 

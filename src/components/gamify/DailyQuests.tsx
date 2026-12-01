@@ -1,6 +1,8 @@
 import React from 'react';
 import { CheckCircle2, Gift, Sparkles, Coins } from 'lucide-react';
 import { useGamifyStore } from '../../store/useGamifyStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
+import { formatCutoffHour } from '../../utils/formatters';
 import { PixelModal } from '../ui/PixelModal';
 import { PixelButton } from '../ui/PixelButton';
 import { PixelProgress } from '../ui/PixelProgress';
@@ -12,6 +14,7 @@ interface DailyQuestsModalProps {
 
 export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({ isOpen, onClose }) => {
   const { quests, claimQuest } = useGamifyStore();
+  const dailyCutoffHour = useSettingsStore((s) => s.dailyCutoffHour);
 
   return (
     <PixelModal isOpen={isOpen} onClose={onClose} title="📜 Guild Quest Board (Harian)">
@@ -20,8 +23,8 @@ export const DailyQuestsModal: React.FC<DailyQuestsModalProps> = ({ isOpen, onCl
           <p className="text-xs text-[#a097bd] font-silkscreen">
             Selesaikan quest produktivitas harian untuk bonus XP dan Gold leveling heromu!
           </p>
-          <span className="text-[10px] font-pixel px-2 py-0.5 bg-[#00f0ff]/10 text-[#00f0ff] border border-[#00f0ff]/40 shrink-0 self-start sm:self-auto" title="Quest harian di-refresh setiap pukul 07:00 Pagi WIB">
-            RESET 07:00 WIB
+          <span className="text-[10px] font-pixel px-2 py-0.5 bg-[#00f0ff]/10 text-[#00f0ff] border border-[#00f0ff]/40 shrink-0 self-start sm:self-auto" title={`Quest harian di-refresh setiap pukul ${formatCutoffHour(dailyCutoffHour)}`}>
+            RESET {formatCutoffHour(dailyCutoffHour)}
           </span>
         </div>
 

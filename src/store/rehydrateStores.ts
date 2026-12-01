@@ -5,6 +5,7 @@ import { useNotesStore } from './useNotesStore';
 import { useTimerStore } from './useTimerStore';
 import { useAuthStore } from './useAuthStore';
 import { usePlannerStore } from './usePlannerStore';
+import { useSettingsStore } from './useSettingsStore';
 
 let isRehydrating = false;
 
@@ -25,6 +26,7 @@ export async function rehydrateAllStores(): Promise<void> {
       useTimerStore.persist?.rehydrate(),
       useAuthStore.persist?.rehydrate(),
       usePlannerStore.persist?.rehydrate(),
+      useSettingsStore.persist?.rehydrate(),
     ]);
   } catch (err) {
     console.warn('Store rehydration error:', err);

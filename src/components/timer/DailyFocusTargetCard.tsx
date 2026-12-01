@@ -14,12 +14,16 @@ import {
   ChevronUp,
   Trash2,
   Pencil,
+  Trophy,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useGoalStore } from '../../store/useGoalStore';
 import { useStatsStore } from '../../store/useStatsStore';
 import { useTimerStore } from '../../store/useTimerStore';
+import { useSettingsStore } from '../../store/useSettingsStore';
 import { PixelProgress } from '../ui/PixelProgress';
-import { formatMinutes } from '../../utils/formatters';
+import { formatCutoffHour, formatMinutes } from '../../utils/formatters';
 import { AddGoalModal } from '../goals/AddGoalModal';
 import type { Goal } from '../../types/goal';
 
@@ -43,10 +47,12 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
   } = useGoalStore();
   const { getTodayMinutes, getTodaySessionsCount, currentStreak } = useStatsStore();
   const { setTaskTitle, setActiveIdentityId: setTimerIdentityId } = useTimerStore();
+  const dailyCutoffHour = useSettingsStore((s) => s.dailyCutoffHour);
 
   const [expandedGoalId, setExpandedGoalId] = useState<string | null>(null);
   const [subtaskInputMap, setSubtaskInputMap] = useState<Record<string, string>>({});
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+  const [hideCompleted, setHideCompleted] = useState(false);
 
   const handleResetDailyConfirm = () => {
     if (window.confirm('Reset seluruh jam & progres Target Harian hari ini kembali ke 0?')) {
@@ -71,6 +77,13 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
 
   const dailyGoals = goals.filter((g) => g.period === 'daily');
   const activeGoal = goals.find((g) => g.id === activeGoalId);
+
+  const isDailyGoalDone = (g: Goal) =>
+    g.targetMinutes > 0 ? g.currentMinutes >= g.targetMinutes || g.completed : Boolean(g.completed);
+  const completedDailyCount = dailyGoals.filter(isDailyGoalDone).length;
+  const visibleDailyGoals = hideCompleted
+    ? dailyGoals.filter((g) => !isDailyGoalDone(g))
+    : dailyGoals;
 
   // Overall aggregate daily target
   const aggregateTargetMinutes = dailyGoals.reduce((acc, g) => acc + (g.targetMinutes || 0), 0) || 100;
@@ -99,18 +112,46 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
             </h3>
             <p className="text-[11px] text-[#9f97ba] flex flex-wrap items-center gap-1.5 mt-0.5">
               <span>Progres fokusmu hari ini langsung dihitung ke target identitas.</span>
-              <span className="text-[#00f0ff] font-pixel text-[9px] px-1.5 py-0.2 bg-[#00f0ff]/10 border border-[#00f0ff]/40" title="Target & statistik di-refresh setiap pukul 07:00 Pagi WIB. Sesi lewat tengah malam tetap dihitung ke hari yang sama!">
-                RESET 07:00 WIB
+              <span
+                className="text-[#00f0ff] font-pixel text-[9px] px-1.5 py-0.2 bg-[#00f0ff]/10 border border-[#00f0ff]/40"
+                title={`Target & statistik di-refresh setiap pukul ${formatCutoffHour(dailyCutoffHour)}. Sesi lewat tengah malam tetap dihitung ke hari yang sama!`}
+              >
+                RESET {formatCutoffHour(dailyCutoffHour)}
               </span>
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {completedDailyCount > 0 && (
+            <div className="flex items-center gap-1 px-2 py-1 bg-[#142419] border border-[#00ff66] text-xs font-silkscreen text-[#00ff66]">
+              <Trophy size={12} />
+              <span>
+                {completedDailyCount}/{dailyGoals.length} Tercapai
+              </span>
+            </div>
+          )}
+
           <div className="flex items-center gap-1 px-2.5 py-1 bg-[#261520] border border-[#ff0055] text-xs font-silkscreen text-[#ff0055]">
             <Flame size={13} className="animate-pulse" />
             <span>Streak {currentStreak} Hari</span>
           </div>
+
+          {completedDailyCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setHideCompleted((prev) => !prev)}
+              className={`text-xs font-silkscreen px-2 py-1 border cursor-pointer flex items-center gap-1 transition-all ${
+                hideCompleted
+                  ? 'bg-[#0c2918] text-[#00ff66] border-[#00ff66]'
+                  : 'bg-[#1c1830] text-[#9f97ba] border-[#3b325c] hover:text-white'
+              }`}
+              title={hideCompleted ? 'Tampilkan goal yang sudah dicapai' : 'Sembunyikan goal yang sudah dicapai'}
+            >
+              {hideCompleted ? <Eye size={11} /> : <EyeOff size={11} />}
+              <span>{hideCompleted ? 'Tampilkan Selesai' : 'Sembunyikan Selesai'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -177,9 +218,9 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
           <div className="flex items-center gap-2">
             <span
               className="text-[9px] font-pixel text-[#00f0ff] bg-[#00f0ff]/10 px-1.5 py-0.5 border border-[#00f0ff]/30"
-              title="Total fokus & target harian dihitung dari pukul 07:00 Pagi kemarin sampai 06:59 Pagi hari berikutnya."
+              title={`Total fokus & target harian dihitung mulai pukul ${formatCutoffHour(dailyCutoffHour)} hingga sebelum ${formatCutoffHour(dailyCutoffHour)} hari berikutnya.`}
             >
-              RESET 07:00 WIB
+              RESET {formatCutoffHour(dailyCutoffHour)}
             </span>
             <span className="font-pixel text-[11px] text-[#ffd700]">{overallPercent}% TERCAPAI</span>
           </div>
@@ -207,13 +248,15 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
         <p className="text-xs text-[#7e759b] font-silkscreen italic text-center py-2">
           Belum ada target harian yang spesifik. Klik "+ Target Baru" untuk menetapkan target hari ini!
         </p>
+      ) : visibleDailyGoals.length === 0 ? (
+        <p className="text-xs text-[#00ff66] font-silkscreen text-center py-3 bg-[#102119] border border-[#00ff66]/40">
+          🎉 Semua target harian hari ini ({completedDailyCount}) sudah tercapai! Klik "Tampilkan Selesai" untuk meninjau.
+        </p>
       ) : (
         <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-          {dailyGoals.map((g) => {
+          {visibleDailyGoals.map((g) => {
             const identity = getIdentity(g.identityId);
-            const isCompleted = g.targetMinutes > 0
-              ? (g.currentMinutes >= g.targetMinutes || g.completed)
-              : Boolean(g.completed);
+            const isCompleted = isDailyGoalDone(g);
             const isActive = g.id === activeGoalId;
             const progress = g.targetMinutes > 0
               ? Math.min(100, Math.round((g.currentMinutes / g.targetMinutes) * 100))
@@ -264,6 +307,12 @@ export const DailyFocusTargetCard: React.FC<DailyFocusTargetCardProps> = ({ onOp
                         >
                           {g.title}
                         </span>
+
+                        {isCompleted && (
+                          <span className="text-[9px] font-pixel px-1.5 py-0.2 bg-[#00ff66] text-black border border-black flex items-center gap-0.5 font-bold">
+                            <Trophy size={9} /> SELESAI
+                          </span>
+                        )}
 
                         {/* Active Goal Pill */}
                         {isActive && (
